@@ -1,0 +1,62 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --surface: #f7f6f2;
+    --surface-card: #ffffff;
+    --surface-subtle: #efede7;
+    --border-line: rgba(16, 20, 24, 0.1);
+    --text-primary: #101418;
+    --text-muted: #5b6470;
+    --accent: #047857;
+  }
+
+  .dark {
+    --surface: #0b0f14;
+    --surface-card: #121821;
+    --surface-subtle: #18202b;
+    --border-line: rgba(255, 255, 255, 0.09);
+    --text-primary: #f1f5f9;
+    --text-muted: #94a3b8;
+    --accent: #10b981;
+  }
+
+  body {
+    background-color: var(--surface);
+    color: var(--text-primary);
+    font-feature-settings: "tnum" 1, "cv02" 1, "cv03" 1;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-line);
+}
+
+.surface-subtle {
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border-line);
+}
+
+.receipt-edge {
+  background-image: linear-gradient(135deg, transparent 50%, var(--border-line) 50%),
+    linear-gradient(225deg, transparent 50%, var(--border-line) 50%);
+  background-size: 12px 12px;
+  background-repeat: repeat-x;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
