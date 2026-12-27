@@ -12,7 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -27,6 +27,7 @@ from app.core.security import (
     hash_password,
     sha256_bytes,
     to_decimal,
+    validate_file_content,
     validate_upload,
     verify_password,
 )
@@ -49,7 +50,7 @@ from app.db.session import SessionLocal, get_db
 from app.demo.sample_business import generate_sample_files
 from app.demo.vishwakarma import generate_vishwakarma_files
 from app.evaluation.runner import run_evaluation_suite
-from app.observability.adapter import get_observer, read_recent_local_traces
+from app.observability.adapter import get_observer
 from app.services.assistant import answer_business_question
 from app.services.document_processor import process_uploaded_document
 from app.services.email_generator import generate_dispute_email, render_email_pdf
@@ -293,6 +294,8 @@ def health_check() -> dict[str, Any]:
     settings = get_settings()
     ai = GeminiFreeClient().get_status()
     obs = get_observer().health_status()
+    ai = {"connection_status": ai["connection_status"]}
+    obs = {k: obs[k] for k in ("future_agi_status", "verified_connection")}
     return {
         "status": "ok",
         "app": settings.app_name,
@@ -302,12 +305,12 @@ def health_check() -> dict[str, Any]:
 
 
 @router.get("/ai/status")
-def ai_status() -> dict[str, Any]:
+def ai_status(ctx=Depends(get_current_user_context)) -> dict[str, Any]:
     return GeminiFreeClient().get_status()
 
 
-@router.post("/ai/verify")
-def ai_verify() -> dict[str, Any]:
+@router.post("/ai/verify", dependencies=[Depends(enforce_rate_limit)])
+def ai_verify(ctx=Depends(get_current_user_context)) -> dict[str, Any]:
     return GeminiFreeClient().verify_connectivity()
 
 
@@ -317,6 +320,8 @@ def ai_verify() -> dict[str, Any]:
 @router.post("/auth/register", dependencies=[Depends(enforce_rate_limit)])
 def register(req: RegisterReq, db: Session = Depends(get_db)) -> dict[str, Any]:
     email = req.email.strip().lower()
+    if email == "owner@bharatmart-demo.in" or email.endswith("@demo.invalid"):
+        raise HTTPException(400, "Reserved demo address")
     if db.query(User).filter(User.email == email).first():
         raise HTTPException(status_code=409, detail="An account with this email already exists")
 
@@ -354,7 +359,7 @@ def register(req: RegisterReq, db: Session = Depends(get_db)) -> dict[str, Any]:
 def login(req: LoginReq, db: Session = Depends(get_db)) -> dict[str, Any]:
     email = req.email.strip().lower()
     user = db.query(User).filter(User.email == email).first()
-    if not user or not verify_password(req.password, user.password_hash):
+    if not user or email == "owner@bharatmart-demo.in" or email.endswith("@demo.invalid") or not verify_password(req.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     biz = db.query(Business).filter(Business.id == user.business_id).first()
     token = create_access_token(user.id, user.business_id, user.email, user.role)
@@ -368,30 +373,28 @@ def login(req: LoginReq, db: Session = Depends(get_db)) -> dict[str, Any]:
     }
 
 
-@router.post("/auth/demo-session")
+@router.post("/auth/demo-session", dependencies=[Depends(enforce_rate_limit)])
 def demo_session(db: Session = Depends(get_db)) -> dict[str, Any]:
-    demo_email = "owner@bharatmart-demo.in"
-    user = db.query(User).filter(User.email == demo_email).first()
-    if not user:
-        biz = Business(
-            name="BharatMart Retail Pvt. Ltd.",
-            gstin="29AABCB4321D1Z8",
-            industry="Multi-Store Retail & FMCG",
-            city="Bengaluru",
-            is_demo=True,
-        )
-        db.add(biz)
-        db.flush()
-        user = User(
-            business_id=biz.id,
-            email=demo_email,
-            full_name="Aarav Mehta (Owner)",
-            password_hash=hash_password("demo-bharatmart-2026"),
-            role="owner",
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
+    demo_email = f"{uuid.uuid4().hex}@demo.invalid"
+    biz = Business(
+        name="BharatMart Retail Pvt. Ltd.",
+        gstin="29AABCB4321D1Z8",
+        industry="Multi-Store Retail & FMCG",
+        city="Bengaluru",
+        is_demo=True,
+    )
+    db.add(biz)
+    db.flush()
+    user = User(
+        business_id=biz.id,
+        email=demo_email,
+        full_name="Aarav Mehta (Owner)",
+        password_hash=hash_password(uuid.uuid4().hex),
+        role="owner",
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
     biz = db.query(Business).filter(Business.id == user.business_id).first()
     token = create_access_token(user.id, user.business_id, user.email, user.role)
     return {
@@ -414,11 +417,13 @@ def get_me(ctx: dict[str, Any] = Depends(get_current_user_context), db: Session 
 # ---------------------------------------------------------------------------
 # Sample Business Loaders (BharatMart & Vishwakarma Test Pack)
 # ---------------------------------------------------------------------------
-@router.post("/demo/load")
+@router.post("/demo/load", dependencies=[Depends(enforce_rate_limit)])
 def load_sample_business(ctx: dict[str, Any] = Depends(get_current_user_context), db: Session = Depends(get_db)) -> dict[str, Any]:
     bid = ctx["business_id"]
     biz = db.query(Business).filter(Business.id == bid).first()
 
+    if not biz or not biz.is_demo:
+        raise HTTPException(403, "Load sample data in a demo workspace only")
     db.query(Finding).filter(Finding.business_id == bid).delete()
     db.query(RecoveryCase).filter(RecoveryCase.business_id == bid).delete()
     db.query(Investigation).filter(Investigation.business_id == bid).delete()
@@ -535,7 +540,7 @@ def dashboard_summary(
     supplier_count = db.query(Supplier).filter(Supplier.business_id == bid).count()
     inv_count = db.query(Investigation).filter(Investigation.business_id == bid).count()
     latest_inv = db.query(Investigation).filter(Investigation.business_id == bid).order_by(Investigation.id.desc()).first()
-    latest_eval = db.query(EvaluationRun).order_by(EvaluationRun.id.desc()).first()
+    latest_eval = db.query(EvaluationRun).filter(EvaluationRun.business_id == ctx["business_id"]).order_by(EvaluationRun.id.desc()).first()
 
     cat_map: dict[str, Decimal] = {}
     sup_map: dict[str, Decimal] = {}
@@ -587,7 +592,7 @@ def dashboard_summary(
             "avg_latency_ms": latest_eval.avg_latency_ms,
         } if latest_eval else None,
         "ai_status": GeminiFreeClient().get_status(),
-        "observability": get_observer().health_status(),
+        "observability": get_observer().health_status(latest_inv),
     }
 
 
@@ -605,9 +610,13 @@ async def upload_documents(
     settings = get_settings()
     results = []
 
+    limit = settings.max_upload_mb * 1024 * 1024
+    if len(files) > 10 or sum(f.size or 0 for f in files) > 2 * limit:
+        raise HTTPException(413, "Upload at most 10 files and 30 MB per request")
     for f in files:
-        raw = await f.read()
+        raw = await f.read(limit + 1)
         safe_name = validate_upload(f.filename or "document.csv", len(raw))
+        validate_file_content(safe_name, raw)
         digest = sha256_bytes(raw)
         dup = db.query(Document).filter(Document.business_id == bid, Document.sha256_hash == digest).first()
         if dup:
@@ -819,7 +828,7 @@ def delete_document(
 # ---------------------------------------------------------------------------
 # Autonomous Investigation & Live SSE Streaming
 # ---------------------------------------------------------------------------
-@router.post("/investigations/run")
+@router.post("/investigations/run", dependencies=[Depends(enforce_rate_limit)])
 def run_investigation(
     ctx: dict[str, Any] = Depends(get_current_user_context),
     db: Session = Depends(get_db),
@@ -843,17 +852,12 @@ def run_investigation(
     }
 
 
-@router.get("/investigations/stream")
+@router.post("/investigations/stream", dependencies=[Depends(enforce_rate_limit)])
 def stream_investigation(
-    token: Optional[str] = Query(default=None),
+    ctx=Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
-    from app.core.security import decode_access_token
-
-    if not token:
-        raise HTTPException(status_code=401, detail="Query param `token` required for SSE stream")
-    payload = decode_access_token(token)
-    bid = int(payload["bid"])
+    bid = ctx["business_id"]
     biz = db.query(Business).filter(Business.id == bid).first()
     biz_name = biz.name if biz else "Your Business"
 
@@ -878,7 +882,7 @@ def stream_investigation(
                 },
             })
         except Exception as exc:
-            q.put({"type": "error", "data": {"message": str(exc)}})
+            q.put({"type": "error", "data": {"message": "Investigation failed. Review the source documents."}})
         finally:
             wdb.close()
             q.put(None)
@@ -1106,7 +1110,7 @@ class GenerateEmailReq(BaseModel):
     use_ai: bool = True
 
 
-@router.post("/recovery/{case_id}/generate-email")
+@router.post("/recovery/{case_id}/generate-email", dependencies=[Depends(enforce_rate_limit)])
 def generate_case_email(
     case_id: int,
     req: GenerateEmailReq,
@@ -1137,11 +1141,11 @@ def generate_case_email(
     return res
 
 
-@router.get("/recovery/{case_id}/download-pdf")
+@router.post("/recovery/{case_id}/download-pdf", dependencies=[Depends(enforce_rate_limit)])
 def download_case_pdf(
     case_id: int,
-    recipient: str = Query(default=""),
-    cc: str = Query(default=""),
+    recipient: str = Body(default="", max_length=320),
+    cc: str = Body(default="", max_length=320),
     ctx: dict[str, Any] = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
@@ -1240,15 +1244,22 @@ def ask_assistant(
 # Agent Activity, Future AGI Observability & Evaluation
 # ---------------------------------------------------------------------------
 @router.get("/observability/status")
-def observability_status() -> dict[str, Any]:
+def observability_status(ctx=Depends(get_current_user_context), db: Session = Depends(get_db)):
+    runs = db.query(Investigation).filter(Investigation.business_id == ctx["business_id"])
+    latest = runs.order_by(Investigation.id.desc()).first()
+    events = (db.query(InvestigationEvent, Investigation.trace_id)
+              .join(Investigation, Investigation.id == InvestigationEvent.investigation_id)
+              .filter(Investigation.business_id == ctx["business_id"])
+              .order_by(InvestigationEvent.id.desc()).limit(40).all())
     return {
-        "observer": get_observer().health_status(),
+        "observer": get_observer().health_status(latest),
         "ai_status": GeminiFreeClient().get_status(),
-        "recent_traces": read_recent_local_traces(40),
+        "recent_traces": [dict(trace_id=tid, tool_name=e.tool_name, duration_ms=e.duration_ms,
+                              status=e.status) for e, tid in events],
     }
 
 
-@router.post("/evaluation/run")
+@router.post("/evaluation/run", dependencies=[Depends(enforce_rate_limit)])
 def run_eval(
     ctx: dict[str, Any] = Depends(get_current_user_context),
     db: Session = Depends(get_db),
@@ -1271,8 +1282,8 @@ def run_eval(
 
 
 @router.get("/evaluation/history")
-def eval_history(db: Session = Depends(get_db)) -> dict[str, Any]:
-    runs = db.query(EvaluationRun).order_by(EvaluationRun.id.desc()).limit(10).all()
+def eval_history(ctx=Depends(get_current_user_context), db: Session = Depends(get_db)) -> dict[str, Any]:
+    runs = db.query(EvaluationRun).filter(EvaluationRun.business_id == ctx["business_id"]).order_by(EvaluationRun.id.desc()).limit(10).all()
     return {
         "runs": [
             {
@@ -1299,6 +1310,12 @@ def eval_history(db: Session = Depends(get_db)) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Reports & Settings
 # ---------------------------------------------------------------------------
+def safe_csv_cell(value):
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
 @router.get("/reports/export-csv")
 def export_findings_csv(
     ctx: dict[str, Any] = Depends(get_current_user_context),
@@ -1309,11 +1326,11 @@ def export_findings_csv(
     writer = csv.writer(buf)
     writer.writerow(["Finding ID", "Category", "Supplier", "Invoice Ref", "Expected (INR)", "Actual (INR)", "Difference (INR)", "Status", "Document", "Reference", "Recommended Action"])
     for f in findings:
-        writer.writerow([
+        writer.writerow([safe_csv_cell(v) for v in (
             f.finding_code, f.category, f.supplier, f.invoice_reference,
             str(f.expected_value), str(f.actual_value), str(f.difference_value),
             f.verification_status, f.supporting_document, f.source_reference, f.recommended_action,
-        ])
+        )])
     buf.seek(0)
     return StreamingResponse(
         iter([buf.getvalue()]),

@@ -119,21 +119,20 @@ export default function ReliabilityPage() {
         <div className="surface-card rounded-2xl p-6 flex flex-wrap items-start justify-between gap-4 border-amber-600/30">
           <div className="space-y-1">
             <p className="font-mono text-[10px] uppercase tracking-widest text-amber-700 dark:text-amber-300">
-              Future AGI Integration Adapter
+              Future AGI Observe
             </p>
             <h3 className="text-lg font-semibold">
               {obs?.observer?.future_agi_status || "Awaiting Future AGI credentials"}
             </h3>
             <p className="text-xs text-[var(--text-muted)] max-w-2xl">
               Active backend: <code className="font-mono">{obs?.observer?.active_backend || "LocalObserver"}</code>.
-              Sensitive PII and monetary amounts are redacted before external tracing. Configure{" "}
-              <code className="font-mono">FUTURE_AGI_ENABLED=true</code>, <code className="font-mono">FI_API_KEY</code>, and{" "}
-              <code className="font-mono">FI_SECRET_KEY</code> in <code className="font-mono">.env</code> to enable cloud tracing.
+              Project <code>{obs?.observer?.project}</code>. Only tool names, statuses, timing and random trace identifiers are exported. Benchmark scores are local.
+              {obs?.observer?.last_trace_id && <span className="block break-all">Last accepted trace <code>{obs.observer.last_trace_id}</code></span>}
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-600/30 bg-amber-500/10 px-3 py-1 font-mono text-xs text-amber-800 dark:text-amber-200">
             <ShieldCheck className="h-3.5 w-3.5" />
-            {obs?.observer?.verified_connection ? "Verified" : "Local Fallback Active"}
+            {obs?.observer?.verified_connection ? "Trace accepted" : "Local records"}
           </span>
         </div>
 

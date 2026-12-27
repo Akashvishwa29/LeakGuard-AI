@@ -13,7 +13,7 @@ export default function WorkspacePage() {
   const [meta, setMeta] = useState<any>(null);
   const [running, setRunning] = useState(false);
   const [feedRef] = useAutoAnimate();
-  const esRef = useRef<EventSource | null>(null);
+  const esRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -24,44 +24,50 @@ export default function WorkspacePage() {
       })
       .catch(() => {});
     return () => {
-      esRef.current?.close();
+      esRef.current?.abort();
     };
   }, [user]);
 
-  const startLiveStream = () => {
+  const [streamError, setStreamError] = useState("");
+  const startLiveStream = async () => {
     const token = getToken();
     if (!token) return;
-    esRef.current?.close();
+    esRef.current?.abort();
+    const controller = new AbortController();
+    esRef.current = controller;
     setEvents([]);
+    setStreamError("");
     setRunning(true);
-
-    const es = new EventSource(`${API_BASE}/api/investigations/stream?token=${encodeURIComponent(token)}`);
-    esRef.current = es;
-
-    es.addEventListener("tool_event", (ev) => {
-      try {
-        const data = JSON.parse(ev.data);
-        setEvents((prev) => [...prev, data]);
-      } catch {
-        // ignore
+    try {
+      const res = await fetch(API_BASE + "/api/investigations/stream", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+        signal: controller.signal,
+      });
+      if (!res.ok || !res.body) throw new Error("Stream unavailable");
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let pending = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error("Incomplete stream");
+        pending += value;
+        const blocks = pending.split(/\r?\n\r?\n/);
+        pending = blocks.pop() || "";
+        for (const block of blocks) {
+          const type = block.match(/^event: (.+)$/m)?.[1];
+          const line = block.match(/^data: (.+)$/m)?.[1];
+          if (!line) continue;
+          const data = JSON.parse(line);
+          if (type === "tool_event") setEvents(prev => [...prev, data]);
+          if (type === "done") { setMeta(data); return; }
+          if (type === "error") throw new Error("Investigation failed");
+        }
       }
-    });
-
-    es.addEventListener("done", (ev) => {
-      try {
-        const data = JSON.parse(ev.data);
-        setMeta(data);
-      } catch {
-        // ignore
-      }
-      setRunning(false);
-      es.close();
-    });
-
-    es.addEventListener("error", () => {
-      setRunning(false);
-      es.close();
-    });
+    } catch {
+      if (!controller.signal.aborted) setStreamError("Stream interrupted. Check the latest investigation before retrying.");
+    } finally {
+      if (esRef.current === controller) setRunning(false);
+    }
   };
 
   return (
@@ -80,7 +86,7 @@ export default function WorkspacePage() {
       }
     >
       <div className="space-y-6">
-        {/* Run Telemetry Bar */}
+        {streamError && <p role="alert">{streamError}</p>}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
           <div className="surface-card rounded-xl p-4">
             <p className="text-[10px] uppercase text-[var(--text-muted)]">Status</p>

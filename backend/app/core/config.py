@@ -4,6 +4,8 @@ from __future__ import annotations
 import secrets
 from functools import lru_cache
 from pathlib import Path
+from dotenv import dotenv_values
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,19 +31,25 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
 
-    # Future AGI integration (awaiting hackathon credentials)
+    # Future AGI Cloud (OTLP HTTP)
     future_agi_enabled: bool = False
     fi_api_key: str = ""
     fi_secret_key: str = ""
-    fi_base_url: str = "https://api.futureagi.com"
-    fi_traces_url: str = "https://api.futureagi.com"
     fi_project_name: str = "leakguard-ai"
-    fi_send_redacted_only: bool = True
 
     # Auth / Rate limiting
     jwt_algorithm: str = "HS256"
     jwt_expire_hours: int = 24
     rate_limit_per_minute: int = 120
+
+    @field_validator("app_secret_key")
+    @classmethod
+    def avoid_default_signing_key(cls, value: str) -> str:
+        # Old development copies shipped a fixed key in the template.
+        template = dotenv_values(ROOT_DIR / ".env.example").get("APP_SECRET_KEY")
+        if len(value.strip()) < 32 or value == template:
+            return secrets.token_urlsafe(48)
+        return value
 
     @property
     def upload_path(self) -> Path:

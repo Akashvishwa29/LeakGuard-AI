@@ -49,6 +49,7 @@ export default function DashboardPage() {
   }, [user, loadSummary]);
 
   const handleLoadSample = async () => {
+    if (!window.confirm("Replace this demo workspace’s records and recovery history with sample data?")) return;
     setBusy(true);
     setToast("");
     try {
@@ -92,14 +93,14 @@ export default function DashboardPage() {
       subtitle={business?.name || "Loading workspace..."}
       actions={
         <div className="flex items-center gap-2">
-          <button
+          {business?.is_demo && <button
             onClick={handleLoadSample}
             disabled={busy}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-line)] bg-[var(--surface-card)] px-3 py-1.5 text-xs font-medium hover:border-emerald-600/50 transition-colors disabled:opacity-50"
           >
             <Database className="h-3.5 w-3.5 text-emerald-700" />
             Load Sample Business
-          </button>
+          </button>}
           <button
             onClick={handleRunAudit}
             disabled={busy}
@@ -182,7 +183,7 @@ export default function DashboardPage() {
               <div className="h-64">
                 {(data?.supplier_exposure || []).length === 0 ? (
                   <div className="h-full flex items-center justify-center text-sm text-[var(--text-muted)]">
-                    No supplier discrepancies yet. Click “Load Sample Business” above.
+                    No supplier discrepancies yet. Upload documents to investigate.
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
@@ -291,7 +292,7 @@ export default function DashboardPage() {
                   {(data?.recent_findings || []).length === 0 ? (
                     <tr>
                       <td colSpan={7} className="px-6 py-10 text-center text-sm text-[var(--text-muted)]">
-                        No findings yet. Click <strong>Load Sample Business</strong> to run a live audit.
+                        No findings yet. Upload records and run an investigation.
                       </td>
                     </tr>
                   ) : (

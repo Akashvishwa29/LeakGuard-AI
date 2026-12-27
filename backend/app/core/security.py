@@ -144,6 +144,8 @@ def validate_upload(filename: str, content_len: int) -> str:
     if not filename:
         raise HTTPException(status_code=400, detail="Missing filename")
     safe_name = Path(filename).name
+    if len(safe_name.encode()) > 200 or any(ord(c) < 32 for c in safe_name):
+        raise HTTPException(400, "Invalid filename")
     ext = Path(safe_name).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
@@ -187,7 +189,7 @@ rate_limiter = SimpleRateLimiter()
 def enforce_rate_limit(request: Request) -> None:
     settings = get_settings()
     client = request.client.host if request.client else "local"
-    rate_limiter.check(f"{client}:{request.url.path}", settings.rate_limit_per_minute)
+    rate_limiter.check(f"{client}:{request.scope["route"].path}", settings.rate_limit_per_minute)
 
 
 def get_current_user_context(
@@ -202,7 +204,7 @@ def get_current_user_context(
     payload = decode_access_token(credentials.credentials)
     user_id = int(payload["sub"])
     user = db.query(User).filter(User.id == user_id).first()
-    if not user:
+    if not user or user.business_id != payload.get("bid") or user.email == "owner@bharatmart-demo.in":
         raise HTTPException(status_code=401, detail="User session no longer valid")
     return {
         "user_id": user.id,
@@ -232,3 +234,25 @@ def redact_sensitive_fields(data: Any) -> Any:
     if isinstance(data, list):
         return [redact_sensitive_fields(x) for x in data[:20]]
     return data
+
+
+def validate_file_content(name: str, raw: bytes) -> None:
+    """Reject mismatched signatures and oversized workbook expansion before parsing."""
+    from io import BytesIO
+    from zipfile import BadZipFile, ZipFile
+
+    ext = Path(name).suffix.lower()
+    signatures = {".pdf": b"%PDF-", ".jpg": bytes.fromhex("ffd8ff"),
+                  ".jpeg": bytes.fromhex("ffd8ff"), ".png": bytes.fromhex("89504e470d0a1a0a"),
+                  ".xls": bytes.fromhex("d0cf11e0a1b11ae1")}
+    if ext in signatures and not raw.startswith(signatures[ext]):
+        raise HTTPException(400, "File content does not match the extension")
+    if ext == ".xlsx":
+        try:
+            with ZipFile(BytesIO(raw)) as book:
+                if "xl/workbook.xml" not in book.namelist():
+                    raise HTTPException(400, "Invalid workbook")
+                if len(book.filelist) > 2000 or sum(f.file_size for f in book.filelist) > 64 * 1024**2:
+                    raise HTTPException(413, "Workbook exceeds extraction limit")
+        except BadZipFile:
+            raise HTTPException(400, "Invalid workbook") from None

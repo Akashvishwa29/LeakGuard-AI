@@ -71,9 +71,12 @@ export default function RecoveryPage() {
   const downloadPdf = async (f: any) => {
     const token = getToken();
     const res = await fetch(
-      `${API_BASE}/api/recovery/${f.recovery_case.id}/download-pdf?recipient=${encodeURIComponent(recipientEmail)}&cc=${encodeURIComponent(ccEmail)}`,
-      { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+      `${API_BASE}/api/recovery/${f.recovery_case.id}/download-pdf`,
+      { method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ recipient: recipientEmail, cc: ccEmail }) }
     );
+    if (!res.ok) { window.alert("Could not download the PDF."); return; }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

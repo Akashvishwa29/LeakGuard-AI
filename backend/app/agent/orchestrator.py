@@ -31,6 +31,7 @@ from app.db.models import (
     RecoveryCase,
     Supplier,
 )
+from uuid import uuid4
 from app.observability.adapter import get_observer
 from app.services.email_generator import generate_dispute_email
 from app.services.gemini_client import GeminiFreeClient
@@ -129,14 +130,6 @@ class InvestigationOrchestrator:
         )
         self.db.add(evt)
         self.db.flush()
-        self.observer.log_tool_span(
-            trace_id=investigation.trace_id,
-            tool_name=tool_name,
-            duration_ms=duration_ms,
-            status=status,
-            input_summary={"business_id": self.business_id, "phase": phase},
-            output_summary=output_preview or {"summary": summary},
-        )
         return evt
 
     def _emit_skip(
@@ -816,17 +809,13 @@ class InvestigationOrchestrator:
             business_id=self.business_id,
             status="running",
             trigger_source=trigger_source,
-            observer_backend=self.observer.name,
+            observer_backend="LocalObserver",
         )
         self.db.add(investigation)
         self.db.commit()
         self.db.refresh(investigation)
 
-        trace_id = self.observer.start_trace(
-            investigation.id,
-            {"business_id": self.business_id, "trigger": trigger_source},
-        )
-        investigation.trace_id = trace_id
+        investigation.trace_id = uuid4().hex
         self.db.commit()
 
         # Core always-run planning/ingestion tools
@@ -990,9 +979,8 @@ class InvestigationOrchestrator:
         self.db.commit()
         self.db.refresh(investigation)
 
-        self.observer.end_trace(
-            trace_id,
-            investigation.status,
-            {"findings_count": investigation.findings_count, "duration_ms": investigation.duration_ms},
-        )
+        self.observer.export(investigation)
+        if self.db.is_modified(investigation):
+            self.db.commit()
+            self.db.refresh(investigation)
         return investigation

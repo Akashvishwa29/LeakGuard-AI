@@ -177,7 +177,7 @@ class GeminiFreeClient:
                 _telemetry.failed_requests += 1
                 err_status = _classify_error(exc)
                 _telemetry.status = err_status
-                _telemetry.last_error = str(exc)[:240]
+                _telemetry.last_error = _classify_error(exc)
                 if err_status in (STATUS_INVALID, STATUS_QUOTA):
                     break
             if attempt < max_retries:
@@ -236,7 +236,7 @@ class GeminiFreeClient:
         except Exception as exc:
             _telemetry.failed_requests += 1
             _telemetry.status = _classify_error(exc)
-            _telemetry.last_error = str(exc)[:240]
+            _telemetry.last_error = _classify_error(exc)
             return None
 
     def call_with_tools(
@@ -282,7 +282,7 @@ class GeminiFreeClient:
         except Exception as exc:
             _telemetry.failed_requests += 1
             _telemetry.status = _classify_error(exc)
-            _telemetry.last_error = str(exc)[:240]
+            _telemetry.last_error = _classify_error(exc)
             return None
 
     def extract_from_image(
@@ -337,5 +337,5 @@ class GeminiFreeClient:
         except Exception as exc:
             _telemetry.failed_requests += 1
             _telemetry.status = _classify_error(exc)
-            _telemetry.last_error = str(exc)[:240]
+            _telemetry.last_error = _classify_error(exc)
             return None

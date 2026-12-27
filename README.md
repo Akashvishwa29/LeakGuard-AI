@@ -38,7 +38,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The default SQLite database and uploaded documents stay in the ignored data directory. The demo workspace is shared locally. Use synthetic data only.
+Open [localhost:3000](http://localhost:3000). The default SQLite database and uploaded documents stay in the ignored data directory. Each new demo session starts in a separate workspace. Only demo workspaces can reload sample records. Use synthetic data only.
 
 ## How investigations work
 
@@ -46,12 +46,23 @@ Open [localhost:3000](http://localhost:3000). The default SQLite database and up
 2. Run an investigation. The backend matches records and calculates differences using Python Decimal. The workspace streams tool events.
 3. Inspect evidence and decide whether to approve a dispute. Track partial and full recoveries separately.
 
-## Optional integrations
+## Integrations
 
 Local reconciliation works without credentials. To configure integrations, copy `.env.example` to `.env` in the project root and restart the backend. Never commit credentials.
 
 - **Gemini** can prioritize applicable checks, assist with extraction and draft emails. Required checks still run independently. External requests can consume quota and may include business details. Use test data and review provider terms before enabling.
-- **Future AGI** tracing and evaluation adapters are included. The default is local mode. Live Future AGI verification is pending and requires platform access and the corresponding SDKs. Local evaluation scores do not establish hosted integration.
+- **Future AGI Observe** uses [OTLP/HTTP](https://docs.futureagi.com/docs/integrations/opentelemetry/) via httpx. No additional tracing SDK is needed. The 105-case benchmark runs locally.
+
+### Verify Future AGI
+
+1. Get both credentials from [Keys](https://app.futureagi.com/dashboard/keys) in the hackathon workspace. Set `FI_API_KEY`, `FI_SECRET_KEY` and `FUTURE_AGI_ENABLED=true` in your ignored root `.env`. Check your free allowance before enabling exports.
+2. Restart FastAPI. Run one demo investigation, open Agent Reliability and find the trace ID under Future AGI Observe. Look up the ID under project `leakguard-ai` in Observe. An accepted response indicates collector receipt only.
+3. Each completed investigation exports one batch of tool names, timings, random IDs and statuses. No invoice text, amounts or model messages are exported to Future AGI. Set `FUTURE_AGI_ENABLED=false` and restart to stop exports. Failures retain local events.
+
+For an isolated synthetic run without Gemini, run `backend/.venv/bin/python backend/check_observe.py --live` from the project root. This sends one trace when enabled. Without the flag the check stays offline. Never add a key to a command line or the example file.
+
+Keep the frontend and backend on loopback. Demo sessions and registration are local convenience features. Do not expose this prototype publicly or use real business documents.
+
 - **Sessions** use a random signing secret by default. Restarting the backend invalidates sessions unless you configure your own stable APP_SECRET_KEY.
 
 ## Verify
