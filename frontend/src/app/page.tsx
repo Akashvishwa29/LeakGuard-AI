@@ -69,6 +69,24 @@ export default function LandingPage() {
     };
   }, []);
 
+  const [practiceError, setPracticeError] = useState("");
+  async function practice() {
+    setLaunching(true);
+    setPracticeError("");
+    try {
+      const file = await fetch("/repeated-import.csv");
+      if (!file.ok) throw new Error("Sample unavailable");
+      const body = new FormData();
+      body.append("files", await file.blob(), "repeated-import.csv");
+      await startDemoSession();
+      await apiFetch("/api/documents/upload", {method:"POST", body});
+      await apiFetch("/api/investigations/run", {method:"POST"});
+      router.push("/recovery");
+    } catch {
+      setPracticeError("Could not start the practice ledger. Check the backend and retry.");
+    } finally { setLaunching(false); }
+  }
+
   const handleLaunchDemo = async () => {
     setLaunching(true);
     try {
@@ -160,6 +178,10 @@ export default function LandingPage() {
                 Onboard Your Business
               </Link>
             </div>
+            <button disabled={launching} onClick={practice} className="text-sm font-semibold text-emerald-800 underline underline-offset-4">
+              Try the learning demo in a fresh workspace →
+            </button>
+            {practiceError && <p role="alert">{practiceError}</p>}
             <div className="hero-reveal flex flex-wrap gap-6 pt-3 text-xs text-[#5B6470] font-mono">
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" /> Deterministic Decimal Verification

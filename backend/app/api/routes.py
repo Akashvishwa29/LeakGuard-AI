@@ -18,6 +18,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.agent import omega_worker
+from app.services import learning
+from app.observability import traject
+from app.db.models import Correction, TraceDelivery
 from app.agent.orchestrator import InvestigationOrchestrator
 from app.core.config import get_settings
 from app.core.security import (
@@ -101,7 +104,8 @@ class RecoveryUpdateReq(BaseModel):
     supplier_response: Optional[str] = None
     confirmed_recovered_amount: Optional[float] = None
     prevented_loss_amount: Optional[float] = None
-    evidence_note: Optional[str] = None
+    evidence_note: Optional[str] = Field(None, max_length=500)
+    correction_reason: str = "other"
 
 
 class ChatReq(BaseModel):
@@ -425,6 +429,7 @@ def load_sample_business(ctx: dict[str, Any] = Depends(get_current_user_context)
 
     if not biz or not biz.is_demo:
         raise HTTPException(403, "Load sample data in a demo workspace only")
+    db.query(Correction).filter_by(business_id=bid).delete()
     db.query(Finding).filter(Finding.business_id == bid).delete()
     db.query(RecoveryCase).filter(RecoveryCase.business_id == bid).delete()
     db.query(Investigation).filter(Investigation.business_id == bid).delete()
@@ -1089,6 +1094,14 @@ def update_recovery_case(
             rc.approved_by = ctx["email"]
             rc.approved_at = datetime.now(timezone.utc)
 
+        if target == "false_positive":
+            require_owner(ctx)
+            if rc.stage == target:
+                raise HTTPException(409, "Correction already recorded")
+            if req.correction_reason not in {"repeated_import", "split_payment", "other"}:
+                raise HTTPException(422, "Unknown correction reason")
+            correction = learning.record(db, rc.finding, req.correction_reason, (req.evidence_note or "").strip())
+            traject.feedback(db, correction)
         rc.stage = target
 
     if req.dispute_subject is not None:
@@ -1388,3 +1401,66 @@ def update_business(
     _log_audit(db, ctx, "update_business", "business", str(biz.id))
     db.commit()
     return {"id": biz.id, "name": biz.name, "gstin": biz.gstin, "industry": biz.industry, "city": biz.city}
+
+
+def require_owner(ctx):
+    if ctx["role"] != "owner":
+        raise HTTPException(403, "Owner access required")
+
+
+@router.get("/learning")
+def correction_history(ctx=Depends(get_current_user_context), db: Session = Depends(get_db)):
+    require_owner(ctx)
+    bid = ctx["business_id"]
+    items = db.query(Correction).filter_by(business_id=bid).order_by(Correction.id.desc()).all()
+    from collections import Counter
+    counts = Counter((r.category, r.supplier, r.reason) for r in items)
+    deliveries = db.query(TraceDelivery).filter_by(business_id=bid)
+    recent = db.query(Investigation).filter_by(business_id=bid).order_by(Investigation.id.desc()).first()
+    exclusions = [entry for e in recent.events for entry in
+                  (e.output_preview_json or {}).get("approved_exclusions", [])] if recent else []
+    return {"configured": bool(get_settings().trajectdb_url),
+            "delivered": deliveries.filter_by(delivered=True).count(),
+            "pending": deliveries.filter_by(delivered=False).count(), "exclusions": exclusions,
+            "items": [dict(id=r.id, supplier=r.supplier, invoice=r.invoice, category=r.category,
+                           reason=r.reason, state=r.state, note=r.note, evaluation=r.evaluation,
+                           similar=counts[(r.category, r.supplier, r.reason)] - 1)
+                      for r in items]}
+
+
+@router.post("/learning/sync", dependencies=[Depends(enforce_rate_limit)])
+def sync_history(ctx=Depends(get_current_user_context), db: Session = Depends(get_db)):
+    require_owner(ctx)
+    traject.sync(db, ctx["business_id"])
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/learning/{item_id}/{decision}", dependencies=[Depends(enforce_rate_limit)])
+def decide_rule(item_id: int, decision: str, ctx=Depends(get_current_user_context),
+                db: Session = Depends(get_db)):
+    require_owner(ctx)
+    bid = ctx["business_id"]
+    row = db.query(Correction).filter_by(id=item_id, business_id=bid).one_or_none()
+    if not row:
+        raise HTTPException(404, "Correction not found")
+    changes = {("pending", "approve"): "active", ("pending", "reject"): "rejected",
+               ("active", "revoke"): "revoked"}
+    state = changes.get((row.state, decision))
+    if not state:
+        raise HTTPException(409, "Decision no longer available")
+    if state == "active":
+        if row.supplier in learning.active_rules(db, bid):
+            raise HTTPException(409, "This supplier already has an active rule")
+        evaluation = learning.replay()
+        if not evaluation["safe"] or evaluation["version"] != row.evaluation.get("version"):
+            raise HTTPException(409, "Regression checks failed or rule changed")
+    updated = db.query(Correction).filter_by(id=item_id, business_id=bid, state=row.state).update(
+        {"state": state}, synchronize_session=False)
+    if not updated:
+        raise HTTPException(409, "Decision already recorded")
+    db.refresh(row)
+    _log_audit(db, ctx, "learning_" + decision, "correction", str(row.id))
+    traject.feedback(db, row)
+    db.commit()
+    return {"state": state}

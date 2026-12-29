@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import { Check, X, Download, Save, Send, Lock, Sparkles, FileText } from "lucide-react";
+import { LearningPanel, type Learning } from "../../components/LearningPanel";
 import { AppShell } from "../../components/AppShell";
 import { StatusBadge, NumberTicker } from "../../components/ui-primitives";
 import { API_BASE, apiFetch, categoryLabel, formatINR, getToken } from "../../lib/api";
@@ -9,6 +10,10 @@ import { useApp } from "../../components/Providers";
 
 export default function RecoveryPage() {
   const { user } = useApp();
+  const [learning, setLearning] = useState<Learning | null>(null);
+  const [review, setReview] = useState<number | null>(null);
+  const [reason, setReason] = useState("other");
+  const [note, setNote] = useState("");
   const [cases, setCases] = useState<any[]>([]);
   const [metrics, setMetrics] = useState<any>({});
   const [editing, setEditing] = useState<any>(null);
@@ -33,9 +38,13 @@ export default function RecoveryPage() {
       setCases(res.cases || []);
       setMetrics(res.metrics || {});
     } catch {
-      // ignore
+      setError("Unable to refresh recovery cases.");
     }
-  }, []);
+    if (user?.role === "owner") {
+      try { setLearning(await apiFetch("/api/learning")); }
+      catch { setError("Unable to refresh correction history."); }
+    }
+  }, [user]);
 
   useEffect(() => {
     if (user) load();
@@ -48,6 +57,7 @@ export default function RecoveryPage() {
         method: "PATCH",
         body: JSON.stringify(payload),
       });
+      setReview(null);
       setToast(msg);
       setEditing(null);
       setPartialCase(null);
@@ -146,6 +156,7 @@ export default function RecoveryPage() {
           ))}
         </div>
 
+        {learning && <LearningPanel data={learning} refresh={load} />}
         {toast && (
           <div className="rounded-xl border border-emerald-600/25 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-800 dark:text-emerald-200">
             {toast}
@@ -197,6 +208,7 @@ export default function RecoveryPage() {
                     </div>
                   </div>
 
+                  {f.category === "duplicate_payment" && <p className="text-xs leading-5">{f.explanation}</p>}
                   <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--border-line)]">
                     <button
                       disabled={!canApprove}
@@ -270,13 +282,30 @@ export default function RecoveryPage() {
                       <Download className="h-3.5 w-3.5" /> Draft TXT
                     </button>
                     <button
-                      disabled={!canReject}
-                      onClick={() => updateStage(rc.id, { stage: "false_positive" }, `Marked ${f.finding_code} as false positive`)}
+                      disabled={!canReject || user?.role !== "owner"}
+                      onClick={() => {setReview(rc.id); setReason(f.evidence_json?.identical_transfer ? "repeated_import" : "other"); setNote("");}}
                       className="inline-flex items-center gap-1 rounded-lg text-rose-600 px-3 py-1.5 text-xs font-medium hover:bg-rose-500/10 ml-auto disabled:opacity-35 disabled:cursor-not-allowed"
                     >
                       <X className="h-3.5 w-3.5" /> False Positive
                     </button>
                   </div>
+                  {review === rc.id && <div className="mt-3 space-y-3 rounded-lg bg-slate-500/5 p-4 text-sm">
+                    <label className="block">Why is this a false positive?
+                      <select value={reason} onChange={e=>setReason(e.target.value)} className="ml-2 rounded border p-2 bg-[var(--surface-card)]">
+                        <option value="other">Other evidence</option>
+                        {f.category === "duplicate_payment" && <>
+                          <option value="repeated_import">Same transfer imported twice</option>
+                          <option value="split_payment">Legitimate split payment</option>
+                        </>}
+                      </select>
+                    </label>
+                    <input aria-label="Correction note" maxLength={500} value={note} onChange={e=>setNote(e.target.value)}
+                      placeholder="What did you verify? Avoid private bank details." className="w-full rounded border p-2 bg-[var(--surface-card)]" />
+                    <p className="text-xs">This closes the case as a false positive. Future rules require separate approval.</p>
+                    <button className="mr-4 rounded bg-emerald-700 text-white px-3 py-2" onClick={()=>updateStage(rc.id,
+                      {stage:"false_positive",correction_reason:reason,evidence_note:note}, "Correction saved. Review it in Financial Learning Engine above.")}>Record correction</button>
+                    <button onClick={()=>setReview(null)}>Cancel</button>
+                  </div>}
                 </div>
               );
             })

@@ -1,0 +1,7 @@
+entry_type,reference_id,related_invoice_no,supplier_name,entry_date,amount,payment_ref,status
+invoice,LG-801,LG-801,Demo Paper Supply,2026-12-16,50000,,paid
+payment,PMT-841,LG-801,Demo Paper Supply,2026-12-17,50000,UTR10000841,settled
+payment,PMT-841,LG-801,Demo Paper Supply,2026-12-17,50000,UTR10000841,settled
+invoice,LG-802,LG-802,Demo Paper Supply,2026-12-18,7000,,paid
+payment,PMT-842,LG-802,Demo Paper Supply,2026-12-19,7000,UTR10000842,settled
+payment,PMT-843,LG-802,Demo Paper Supply,2026-12-19,7000,UTR10000843,settled

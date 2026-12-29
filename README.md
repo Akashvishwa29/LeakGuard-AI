@@ -119,3 +119,60 @@ No emails or payments are sent. Gemini and cloud tracing are disabled in this
 CLI. The browser workflow is separate. Only use synthetic data. Checkpoints,
 local credentials, documents and reports remain under ignored data/omega/.
 Do not publish that directory. Follow the main README for Future AGI Observe.
+
+## Financial Learning Engine
+
+Choose **Try the learning demo in a fresh workspace** on the landing page.
+This opens a new demo session, uploads the synthetic CSV and runs the real
+investigation. It replaces the current browser session. Use synthetic data only.
+
+1. Inspect the two payment receipts for LG-801. Mark it **False Positive**,
+   choose **Same transfer imported twice** and record the correction.
+2. Compare the original ₹50,000 flag with the proposed ₹0 flag. Review the
+   105-case baseline benchmark and nine specific payment checks. A correction
+   closes that case immediately. It cannot change future investigations on its own.
+3. Choose **Approve rule** and **Re-run investigation**. LG-801 is counted once.
+   LG-802 still shows a ₹7,000 excess because its two transfers have different
+   references. Revoke the rule and run again to restore the original detector.
+
+The first rule is deterministic and limited to a business and exact supplier.
+It checks two settled full payments against the invoice, matching receipt ID,
+bank reference, date, invoice and status. Missing evidence, different transfers,
+partial amounts and revised transactions do not qualify. It never changes the
+ledger or sends payment instructions. Identical identifiers can still reflect
+bad upstream data. Owners should verify bank records before approval.
+The history counts similar corrections by supplier, category and reason in
+the workspace database. Other reasons, including ordinary split payments,
+are recorded without enabling new rules. No LLM is trained or called by this feature.
+
+### Local TrajectDB
+
+Use the [TrajectDB v1.14.2 release](https://github.com/future-agi/trajectdb/releases/tag/v1.14.2)
+for your platform. Verify the published SHA-256 checksum, then extract the
+executable into `data/bin/trajectdb`. After installing Python, frontend and Omega
+dependencies as described above, the macOS shortcut `./Start-Learning.command`
+starts an isolated synthetic workspace at http://127.0.0.1:3001 with Gemini
+and cloud Observe disabled. Keep Terminal open. Ctrl+C stops the processes
+started by the shortcut. The database remains under the ignored data directory.
+
+Alternatively, run the server yourself in a separate terminal.
+
+```bash
+data/bin/trajectdb serve --data data/traject --bind 127.0.0.1:18777 --health-bind 127.0.0.1:18778 --workers 2
+```
+
+Set `TRAJECTDB_URL=http://127.0.0.1:18777` on the backend. Use a private
+authenticated HTTPS endpoint and server-side `TRAJECTDB_API_KEY` for remote
+use. Only use the unauthenticated loopback example on a trusted personal machine.
+To test storage and SQL readback on a fresh synthetic ledger, run:
+
+```bash
+TRAJECTDB_URL=http://127.0.0.1:18777 backend/.venv/bin/python backend/check_learning.py
+```
+
+The test reads 17 spans from the first trace (root, 14 tools, proposal and
+approval) and 15 from the second. Redacted OTLP batches contain timings,
+categories and states. Owner notes, counterparties, bank references and
+amounts stay in the app database. Unconfirmed deliveries remain queued for
+retry in Recovery Centre. Delivery is at least once. If no URL is configured,
+the dashboard reports offline and retains the local queue.

@@ -13,6 +13,7 @@ os.environ.update(
     SAMPLE_DOCS_DIR=str(root / "samples"),
     GEMINI_API_KEY="",
     FUTURE_AGI_ENABLED="false",
+    TRAJECTDB_URL="", TRAJECTDB_API_KEY="",
     FI_API_KEY="",
     FI_SECRET_KEY="",
 )

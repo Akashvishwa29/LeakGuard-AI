@@ -10,6 +10,9 @@ Upgrades:
 """
 from __future__ import annotations
 
+from app.services import learning
+from app.observability import traject
+
 import re
 import time
 from collections import defaultdict
@@ -84,6 +87,7 @@ class InvestigationOrchestrator:
         self.business_id = business_id
         self.business_name = business_name
         self.observer = get_observer()
+        self.exclusions = []
         self.raw_findings: list[dict[str, Any]] = []
         self.dedup_keys: set[str] = set()
         self.entries: list[LedgerEntry] = []
@@ -423,6 +427,7 @@ class InvestigationOrchestrator:
         }
 
     def detect_duplicate_payment(self) -> dict[str, Any]:
+        rules = learning.active_rules(self.db, self.business_id)
         found = 0
         inv_map = {(i.related_invoice_no or i.reference_id).upper(): i for i in self.invoices}
         for inv_no, pays in self.payments_by_inv.items():
@@ -436,6 +441,10 @@ class InvestigationOrchestrator:
             total_paid = sum((to_decimal(p.amount) for p in settled), Decimal("0.00"))
             # Legitimate split payment check
             if total_paid <= inv_amount + ROUNDING_TOLERANCE:
+                continue
+            identical = learning.same_transfer(inv, settled)
+            if identical and inv.supplier_name in rules:
+                self.exclusions.append({"invoice": inv_no, "rule": rules[inv.supplier_name]})
                 continue
             overpaid = (total_paid - inv_amount).quantize(Decimal("0.01"))
             refs = ", ".join(f"{p.reference_id} ({p.payment_ref or 'N/A'}: {format_inr(p.amount)})" for p in settled)
@@ -464,6 +473,7 @@ class InvestigationOrchestrator:
                 "evidence_json": {
                     "invoice_amount": str(inv_amount),
                     "total_paid": str(total_paid),
+                    "identical_transfer": identical,
                     "payment_count": len(settled),
                     "payment_refs": [p.payment_ref for p in settled],
                 },
@@ -516,7 +526,7 @@ class InvestigationOrchestrator:
 
         return {
             "summary": f"Checked payment statements against {len(self.invoices)} invoices (split payments & revised bills excluded); found {found} duplicate issue(s).",
-            "preview": {"duplicate_findings": found},
+            "preview": {"duplicate_findings": found, "approved_exclusions": self.exclusions},
         }
 
     def compare_supplier_prices(self) -> dict[str, Any]:
@@ -979,6 +989,8 @@ class InvestigationOrchestrator:
         self.db.commit()
         self.db.refresh(investigation)
 
+        traject.investigation(self.db, investigation, len(self.exclusions))
+        self.db.commit()
         self.observer.export(investigation)
         if self.db.is_modified(investigation):
             self.db.commit()

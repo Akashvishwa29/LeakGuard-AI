@@ -312,3 +312,27 @@ class AuditLog(Base):
     entity_id: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     details_json: Mapped[Optional[dict]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Correction(Base):
+    """Case snapshots survive re-investigation. Decisions apply to one business."""
+    __tablename__ = "corrections"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), index=True)
+    trace_id: Mapped[str] = mapped_column(String(120))
+    supplier: Mapped[str] = mapped_column(String(200))
+    invoice: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(60))
+    reason: Mapped[str] = mapped_column(String(60))
+    note: Mapped[str] = mapped_column(String(500))
+    state: Mapped[str] = mapped_column(String(24))
+    evaluation: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class TraceDelivery(Base):
+    __tablename__ = "trace_deliveries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), index=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+    delivered: Mapped[bool] = mapped_column(default=False)
