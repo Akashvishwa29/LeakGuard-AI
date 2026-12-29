@@ -24,7 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "./Providers";
-import { cn } from "../lib/api";
+import { cn, getToken } from "../lib/api";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Executive Dashboard", icon: LayoutDashboard },
@@ -73,7 +73,7 @@ export function AppShell({
 
   // Ensure smooth demo access if unauthenticated visitor jumps straight into /dashboard
   useEffect(() => {
-    if (!loadingAuth && !user) {
+    if (!loadingAuth && !user && !getToken()) {
       startDemoSession().catch(() => {});
     }
   }, [loadingAuth, user, startDemoSession]);

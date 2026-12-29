@@ -5,7 +5,7 @@ import { Check, X, Download, Save, Send, Lock, Sparkles, FileText } from "lucide
 import { LearningPanel, type Learning } from "../../components/LearningPanel";
 import { AppShell } from "../../components/AppShell";
 import { StatusBadge, NumberTicker } from "../../components/ui-primitives";
-import { API_BASE, apiFetch, categoryLabel, formatINR, getToken } from "../../lib/api";
+import { API_BASE, apiFetch, categoryLabel, formatINR, getToken, sessionExpired } from "../../lib/api";
 import { useApp } from "../../components/Providers";
 
 export default function RecoveryPage() {
@@ -86,6 +86,7 @@ export default function RecoveryPage() {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ recipient: recipientEmail, cc: ccEmail }) }
     );
+    if (sessionExpired(res, token)) return;
     if (!res.ok) { window.alert("Could not download the PDF."); return; }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);

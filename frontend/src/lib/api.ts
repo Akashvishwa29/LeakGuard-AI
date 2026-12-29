@@ -48,6 +48,16 @@ export function clearToken() {
   if (typeof window !== "undefined") localStorage.removeItem("lg_token");
 }
 
+// Never replay a rejected edit against a new workspace.
+export function sessionExpired(res: Response, token: string | null) {
+  if (res.status !== 401 || !token || typeof window === "undefined") return false;
+  if (getToken() === token) {
+    clearToken();
+    window.location.replace("/?session=expired");
+  }
+  return true;
+}
+
 export async function apiFetch<T = any>(
   path: string,
   options: RequestInit = {}
@@ -66,6 +76,10 @@ export async function apiFetch<T = any>(
     headers,
     cache: "no-store",
   });
+  if (!["/api/auth/login", "/api/auth/register", "/api/auth/demo-session"].includes(path)
+      && sessionExpired(res, token)) {
+    throw new Error("Session expired. Sign in or start a new demo.");
+  }
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
     try {

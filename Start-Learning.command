@@ -10,6 +10,17 @@ py=backend/.venv/bin/python
 if [ ! -x "$py" ]; then py=data/venv/bin/python; fi
 [ -x "$py" ] && [ -x data/bin/trajectdb ] && [ -d omega/node_modules ] || {
   echo "Follow README setup first. Python, TrajectDB and Omega are required."; exit 1; }
+# Persist only this isolated demo's signing key across local restarts.
+umask 077
+if [ ! -s data/learning.key ]; then
+  "$py" -c 'import secrets; print(secrets.token_urlsafe(48))' > data/learning.key
+fi
+export APP_SECRET_KEY="$(cat data/learning.key)"
+if curl -fsS http://127.0.0.1:8019/api/health >/dev/null 2>&1 && curl -fsS http://127.0.0.1:3001/ >/dev/null 2>&1; then
+  echo "Learning demo is already running."
+  if [ -t 1 ]; then open http://127.0.0.1:3001/; fi
+  exit 0
+fi
 pids=()
 cleanup() {
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done

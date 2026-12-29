@@ -69,6 +69,12 @@ export default function LandingPage() {
     };
   }, []);
 
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    const status = new URLSearchParams(window.location.search).get("session");
+    if (status === "expired") setNotice("Your session expired. Sign in again or start a fresh demo. Rejected actions were not saved.");
+    if (status === "offline") setNotice("Server unavailable. Restart the local server and refresh this page.");
+  }, []);
   const [practiceError, setPracticeError] = useState("");
   async function practice() {
     setLaunching(true);
@@ -102,6 +108,7 @@ export default function LandingPage() {
 
   return (
     <div ref={rootRef} className="min-h-screen bg-[#F7F6F2] text-[#101418]">
+      {notice && <p role="alert" className="bg-amber-100 px-5 py-3 text-center text-sm text-amber-950">{notice}</p>}
       {/* Minimal Editorial Navbar */}
       <header className="sticky top-0 z-40 border-b border-[#101418]/10 bg-[#F7F6F2]/90 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">

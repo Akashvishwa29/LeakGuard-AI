@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Download, Save } from "lucide-react";
 import { AppShell } from "../../components/AppShell";
-import { API_BASE, apiFetch, getToken } from "../../lib/api";
+import { API_BASE, apiFetch, getToken, sessionExpired } from "../../lib/api";
 import { useApp } from "../../components/Providers";
 
 export default function SettingsPage() {
@@ -44,6 +44,7 @@ export default function SettingsPage() {
     const res = await fetch(`${API_BASE}/api/reports/export-csv`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
+    if (sessionExpired(res, token) || !res.ok) return;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

@@ -70,17 +70,22 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const refreshAuth = useCallback(async () => {
     const tok = getToken();
     if (!tok) {
+      setUser(null);
+      setBusiness(null);
       setLoadingAuth(false);
       return;
     }
     try {
       const data = await apiFetch("/api/auth/me");
+      if (tok !== getToken()) return;
       setUser(data.user);
       setBusiness(data.business);
     } catch {
-      clearToken();
-      setUser(null);
-      setBusiness(null);
+      // An offline server cannot invalidate a session. A 401 is handled by apiFetch.
+      if (tok !== getToken()) return;
+      if (window.location.pathname !== "/" && window.location.pathname !== "/login") {
+        window.location.replace("/?session=offline");
+      }
     } finally {
       setLoadingAuth(false);
     }
@@ -88,6 +93,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     refreshAuth();
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "lg_token" && event.oldValue !== event.newValue) window.location.reload();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, [refreshAuth]);
 
   const startDemoSession = useCallback(async () => {

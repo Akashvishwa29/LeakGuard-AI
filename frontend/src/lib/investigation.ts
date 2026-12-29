@@ -1,4 +1,4 @@
-import { API_BASE, getToken } from "./api";
+import { API_BASE, getToken, sessionExpired } from "./api";
 
 export async function investigate(simulate: boolean, onState: (state: string) => void,
   onTool: (data: any) => void, signal?: AbortSignal) {
@@ -9,6 +9,7 @@ export async function investigate(simulate: boolean, onState: (state: string) =>
     headers: { Authorization: "Bearer " + token },
     signal,
   });
+  if (sessionExpired(res, token)) throw new Error("Session expired.");
   if (res.status === 503) throw new Error("Omega is unavailable on this backend.");
   if (!res.ok || !res.body) throw new Error("Stream unavailable");
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
