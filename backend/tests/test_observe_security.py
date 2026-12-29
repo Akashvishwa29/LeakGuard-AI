@@ -26,11 +26,13 @@ def test_offline_otlp_and_scoping(client, monkeypatch):
     monkeypatch.setattr(s, "fi_api_key", "test-only")
     monkeypatch.setattr(s, "fi_secret_key", "test-only")
     monkeypatch.setattr(s, "future_agi_enabled", True)
+    monkeypatch.setattr(s, "fi_https_proxy", "http://proxy.invalid:8080")
     calls = []
 
     def record(url, **kwargs):
         assert url == adapter.ENDPOINT and not kwargs["follow_redirects"]
         assert kwargs["headers"] == {"X-Api-Key": "test-only", "X-Secret-Key": "test-only"}
+        assert kwargs["proxy"] == s.fi_https_proxy and not kwargs["trust_env"]
         calls.append(kwargs["json"])
         return httpx.Response(200, json={})
 

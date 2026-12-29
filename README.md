@@ -78,6 +78,8 @@ Local reconciliation works without credentials. To configure integrations, copy 
 2. Restart FastAPI. Run one demo investigation, open Agent Reliability and find the trace ID under Future AGI Observe. Look up the ID under project `leakguard-ai` in Observe. An accepted response indicates collector receipt only.
 3. Each completed investigation exports one batch of tool names, timings, random IDs and statuses. No invoice text, amounts or model messages are exported to Future AGI. Set `FUTURE_AGI_ENABLED=false` and restart to stop exports. Failures retain local events.
 
+For networks requiring a trusted HTTP proxy, set the optional server variable `FI_HTTPS_PROXY` to that proxy URL. Direct connections are the default.
+
 For an isolated synthetic run without Gemini, run `backend/.venv/bin/python backend/check_observe.py --live` from the project root. This sends one trace when enabled. Without the flag the check stays offline. Never add a key to a command line or the example file.
 
 Keep the frontend and backend on loopback. Demo sessions and registration are local convenience features. Do not expose this prototype publicly or use real business documents.

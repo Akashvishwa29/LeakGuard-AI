@@ -33,6 +33,7 @@ class Settings(BaseSettings):
 
     # Future AGI Cloud (OTLP HTTP)
     future_agi_enabled: bool = False
+    fi_https_proxy: str = ""
     fi_api_key: str = ""
     fi_secret_key: str = ""
     fi_project_name: str = "leakguard-ai"

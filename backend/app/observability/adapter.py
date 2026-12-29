@@ -85,7 +85,8 @@ class FutureAGIObserver:
             response = httpx.post(
                 ENDPOINT, json=make_batch(inv, s.fi_project_name),
                 headers={"X-Api-Key": s.fi_api_key.strip(), "X-Secret-Key": s.fi_secret_key.strip()},
-                timeout=5, follow_redirects=False, trust_env=False,
+                timeout=10, follow_redirects=False, trust_env=False,
+                proxy=s.fi_https_proxy.strip() or None,
             )
             if response.status_code != 200:
                 status = f"Trace rejected (HTTP {response.status_code})"
