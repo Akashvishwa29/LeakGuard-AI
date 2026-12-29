@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.agent import omega_worker
 from app.agent.orchestrator import InvestigationOrchestrator
 from app.core.config import get_settings
 from app.core.security import (
@@ -833,9 +834,16 @@ def run_investigation(
     ctx: dict[str, Any] = Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    if omega_worker.installed():
+        db.rollback()
+        return omega_worker.run_web(ctx, lambda session: _investigate(ctx, session), lambda _: None)
+    return _investigate(ctx, db)
+
+
+def _investigate(ctx, db, on_event=None):
     biz = db.query(Business).filter(Business.id == ctx["business_id"]).first()
     orch = InvestigationOrchestrator(db, ctx["business_id"], biz.name if biz else "Your Business")
-    inv = orch.run(trigger_source="manual")
+    inv = orch.run(trigger_source="sse_live" if on_event else "manual", on_event=on_event)
     _log_audit(db, ctx, "run_investigation", "investigation", str(inv.id), {"findings": inv.findings_count})
     db.commit()
     return {
@@ -854,37 +862,40 @@ def run_investigation(
 
 @router.post("/investigations/stream", dependencies=[Depends(enforce_rate_limit)])
 def stream_investigation(
+    simulate: bool = False,
     ctx=Depends(get_current_user_context),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     bid = ctx["business_id"]
     biz = db.query(Business).filter(Business.id == bid).first()
-    biz_name = biz.name if biz else "Your Business"
+    if simulate and (not biz or not biz.is_demo):
+        raise HTTPException(403, "Interruption tests require a demo workspace")
+    if simulate and not omega_worker.installed():
+        raise HTTPException(503, "Omega is not installed")
+    db.rollback()
+    q = queue.Queue()
 
-    q: queue.Queue[Optional[dict[str, Any]]] = queue.Queue()
+    def notify(state):
+        q.put({"type": "omega", "data": {"state": state}})
+
+    def execute(session):
+        return _investigate(ctx, session, lambda evt: q.put({"type": "tool_event", "data": evt}))
 
     def _worker() -> None:
-        wdb = SessionLocal()
         try:
-            orch = InvestigationOrchestrator(wdb, bid, biz_name)
-            inv = orch.run(trigger_source="sse_live", on_event=lambda evt: q.put({"type": "tool_event", "data": evt}))
-            q.put({
-                "type": "done",
-                "data": {
-                    "investigation_id": inv.id,
-                    "status": inv.status,
-                    "duration_ms": inv.duration_ms,
-                    "findings_count": inv.findings_count,
-                    "potential_exposure": float(inv.potential_exposure),
-                    "verified_exposure": float(inv.verified_exposure),
-                    "missing_documents": (inv.checkpoint_json or {}).get("missing_documents", []),
-                    "potential_formatted": format_inr(inv.potential_exposure),
-                },
-            })
-        except Exception as exc:
-            q.put({"type": "error", "data": {"message": "Investigation failed. Review the source documents."}})
+            if omega_worker.installed():
+                result = omega_worker.run_web(ctx, execute, notify, simulate)
+                notify("completed")
+            else:
+                with SessionLocal() as session:
+                    result = execute(session)
+            result["potential_formatted"] = format_inr(result["potential_exposure"])
+            q.put({"type": "done", "data": result})
+        except Exception:
+            q.put({"type": "error", "data": {"message": "Investigation failed. Check the server log."}})
+            import logging
+            logging.getLogger(__name__).exception("Investigation failed")
         finally:
-            wdb.close()
             q.put(None)
 
     threading.Thread(target=_worker, daemon=True).start()

@@ -22,6 +22,7 @@ import {
 import { AppShell } from "../../components/AppShell";
 import { LeakFlowRibbon } from "../../components/LeakFlowRibbon";
 import { NumberTicker, StatusBadge, SkeletonCard } from "../../components/ui-primitives";
+import { investigate } from "../../lib/investigation";
 import { useApp } from "../../components/Providers";
 import { apiFetch, categoryLabel, formatINR } from "../../lib/api";
 
@@ -65,11 +66,13 @@ export default function DashboardPage() {
     }
   };
 
-  const handleRunAudit = async () => {
+  const [stages, setStages] = useState<string[]>([]);
+  const handleRunAudit = async (simulate = false) => {
+    setStages([]);
     setBusy(true);
     setToast("");
     try {
-      const res = await apiFetch("/api/investigations/run", { method: "POST" });
+      const res = await investigate(simulate, state => setStages(prev => [...prev, state]), () => {});
       setToast(`Investigation #${res.investigation_id} complete in ${res.duration_ms}ms`);
       await loadSummary();
     } catch (e: any) {
@@ -102,7 +105,7 @@ export default function DashboardPage() {
             Load Sample Business
           </button>}
           <button
-            onClick={handleRunAudit}
+            onClick={() => handleRunAudit()}
             disabled={busy}
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 text-white px-3.5 py-1.5 text-xs font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50"
           >
@@ -112,6 +115,15 @@ export default function DashboardPage() {
         </div>
       }
     >
+      {(business?.is_demo || stages.length > 0) && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 text-xs">
+          {business?.is_demo && <button disabled={busy} onClick={() => handleRunAudit(true)}
+            className="rounded-lg border border-amber-600 px-3 py-2 font-semibold disabled:opacity-50">
+            Simulate Interruption
+          </button>}
+          {stages.length > 0 && <span role="status">Omega · {stages.join(" → ")}</span>}
+        </div>
+      )}
       {toast && (
         <div className="mb-5 rounded-xl border border-emerald-600/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-200 flex items-center justify-between">
           <span>{toast}</span>

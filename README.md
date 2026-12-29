@@ -20,11 +20,12 @@ These are synthetic transactions. Potential exposure is separate from confirmed 
 
 ## Run locally
 
-Use Python 3.12 and Node.js 22 with npm. Install Tesseract for scanned images and image-only PDFs. On macOS, run `brew install tesseract`.
+Use Python 3.12 and Node.js 22.18+ or 24 with npm on macOS or Linux. Install Tesseract for scanned images and image-only PDFs. On macOS, run `brew install tesseract`.
 
 From the repository root, start the FastAPI backend.
 
 ```bash
+npm ci --prefix omega --ignore-scripts --no-audit
 python3.12 -m venv backend/.venv
 backend/.venv/bin/python -m pip install -r backend/requirements.txt
 backend/.venv/bin/uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
@@ -39,6 +40,24 @@ npm run dev
 ```
 
 Open [localhost:3000](http://localhost:3000). The default SQLite database and uploaded documents stay in the ignored data directory. Each new demo session starts in a separate workspace. Only demo workspaces can reload sample records. Use synthetic data only.
+
+## Test Omega recovery in the browser
+
+Launch the BharatMart demo, then select **Run Investigation** on the dashboard.
+Select **Simulate Interruption** to start a separate demo run. FastAPI kills
+its own Node worker after the investigation commits and before Omega receives
+the reply. Look for **started → interrupted → resuming → completed** and check
+that the four cases still total ₹31,100. The same test is available in Workspace.
+
+Omega coordinates ledger intake, the existing 14-tool investigation and result
+delivery. Each web job has its own checkpoint and file journal under
+`data/omega-web` by default. An audit receipt saved in the same transaction
+as the findings prevents repeated analysis on a replayed tool call.
+The supervisor retries a killed worker twice while FastAPI remains running.
+Restarting FastAPI itself or closing the browser does not reattach the stream.
+Run a persistent backend with Node installed. Without the Omega package,
+normal investigations use the original Python path and simulation returns 503.
+The initial demo seed uses the original Python path.
 
 ## How investigations work
 
@@ -76,3 +95,25 @@ npm run build
 Tests use isolated local data and disable external providers. They cover the two demo ledgers, recovery transitions, repeat investigations and email amount validation. The 105 synthetic evaluation cases exercise local checks. They do not measure live model performance.
 
 This is a local hackathon prototype. Review all findings against the original records before acting.
+
+## Omega crash recovery (local CLI)
+
+Use macOS or Linux, Python 3.12, Node 22.18+ and the backend environment above.
+From the repo root run:
+
+    npm ci --prefix omega --ignore-scripts --no-audit
+    backend/.venv/bin/python omega/reconcile.py --crash-test
+    backend/.venv/bin/python omega/reconcile.py path/to/ledger.csv
+
+Pass related files together. Omega runs import, investigation and reporting
+through the FastAPI handlers in an isolated local workspace. The supervisor
+restarts a killed Node worker up to twice. If the supervisor exits too, repeat
+the same command with unchanged inputs in the original order. Completed runs
+reuse their report. The crash test always creates a fresh synthetic job.
+
+Recovery is stage-level. Interrupted analysis can restart from the imported
+SQLite snapshot. A committed audit is reused before the report is generated.
+No emails or payments are sent. Gemini and cloud tracing are disabled in this
+CLI. The browser workflow is separate. Only use synthetic data. Checkpoints,
+local credentials, documents and reports remain under ignored data/omega/.
+Do not publish that directory. Follow the main README for Future AGI Observe.

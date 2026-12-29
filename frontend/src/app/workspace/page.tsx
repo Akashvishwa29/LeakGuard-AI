@@ -4,11 +4,12 @@ import React, { useEffect, useState, useRef } from "react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { Play, CheckCircle2, Loader2, Clock, Terminal } from "lucide-react";
 import { AppShell } from "../../components/AppShell";
-import { API_BASE, apiFetch, getToken, formatINR } from "../../lib/api";
+import { apiFetch, formatINR } from "../../lib/api";
+import { investigate } from "../../lib/investigation";
 import { useApp } from "../../components/Providers";
 
 export default function WorkspacePage() {
-  const { user } = useApp();
+  const { user, business } = useApp();
   const [events, setEvents] = useState<any[]>([]);
   const [meta, setMeta] = useState<any>(null);
   const [running, setRunning] = useState(false);
@@ -29,9 +30,10 @@ export default function WorkspacePage() {
   }, [user]);
 
   const [streamError, setStreamError] = useState("");
-  const startLiveStream = async () => {
-    const token = getToken();
-    if (!token) return;
+  const [stages, setStages] = useState<string[]>([]);
+  const startLiveStream = async (simulate = false) => {
+    setStages([]);
+    setMeta(null);
     esRef.current?.abort();
     const controller = new AbortController();
     esRef.current = controller;
@@ -39,32 +41,11 @@ export default function WorkspacePage() {
     setStreamError("");
     setRunning(true);
     try {
-      const res = await fetch(API_BASE + "/api/investigations/stream", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + token },
-        signal: controller.signal,
-      });
-      if (!res.ok || !res.body) throw new Error("Stream unavailable");
-      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-      let pending = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) throw new Error("Incomplete stream");
-        pending += value;
-        const blocks = pending.split(/\r?\n\r?\n/);
-        pending = blocks.pop() || "";
-        for (const block of blocks) {
-          const type = block.match(/^event: (.+)$/m)?.[1];
-          const line = block.match(/^data: (.+)$/m)?.[1];
-          if (!line) continue;
-          const data = JSON.parse(line);
-          if (type === "tool_event") setEvents(prev => [...prev, data]);
-          if (type === "done") { setMeta(data); return; }
-          if (type === "error") throw new Error("Investigation failed");
-        }
-      }
-    } catch {
-      if (!controller.signal.aborted) setStreamError("Stream interrupted. Check the latest investigation before retrying.");
+      const result = await investigate(simulate, state => setStages(prev => [...prev, state]),
+        data => setEvents(prev => [...prev, data]), controller.signal);
+      setMeta(result);
+    } catch (error) {
+      if (!controller.signal.aborted) setStreamError(error instanceof Error ? error.message : "Stream interrupted.");
     } finally {
       if (esRef.current === controller) setRunning(false);
     }
@@ -76,7 +57,7 @@ export default function WorkspacePage() {
       subtitle="Live Server-Sent Events stream of all 14 autonomous investigation tools."
       actions={
         <button
-          onClick={startLiveStream}
+          onClick={() => startLiveStream()}
           disabled={running}
           className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 text-white px-4 py-1.5 text-xs font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-60"
         >
@@ -86,6 +67,13 @@ export default function WorkspacePage() {
       }
     >
       <div className="space-y-6">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          {business?.is_demo && <button disabled={running} onClick={() => startLiveStream(true)}
+            className="rounded-lg border border-amber-600 px-3 py-2 font-semibold disabled:opacity-50">
+            Simulate Interruption
+          </button>}
+          {stages.length > 0 && <span role="status">Omega · {stages.join(" → ")}</span>}
+        </div>
         {streamError && <p role="alert">{streamError}</p>}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
           <div className="surface-card rounded-xl p-4">
