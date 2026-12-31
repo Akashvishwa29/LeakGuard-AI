@@ -176,3 +176,7 @@ categories and states. Owner notes, counterparties, bank references and
 amounts stay in the app database. Unconfirmed deliveries remain queued for
 retry in Recovery Centre. Delivery is at least once. If no URL is configured,
 the dashboard reports offline and retains the local queue.
+
+## Production demo deployment
+
+The public demo uses a separate serverless build with temporary storage and external AI credentials disabled. Deploy it manually. Automatic Vercel builds from main are disabled because the development frontend expects a local API.
